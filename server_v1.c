@@ -3,12 +3,15 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <unistd.h>
+#include <ctype.h>
 
 int main()
 {
 	int listen_fd;
 	int client_fd;
 	int port = 10086;
+	char buf[128];
+	ssize_t rv;
 	struct sockaddr_in serv_addr = {0};	
 	struct sockaddr_in cli_addr;
 	socklen_t cli_len = sizeof(cli_addr);
@@ -47,7 +50,34 @@ int main()
 		return -4;
 	}
 	printf("[S2]领进门，发门牌 fd=%d,对方%s:%d\n",client_fd,inet_ntoa(cli_addr.sin_addr),ntohs(cli_addr.sin_port));
-
+	rv = read(client_fd,buf,sizeof(buf));
+	if (rv<0)
+	{
+		perror("read");
+		return -5;
+	}
+	else if (rv==0)
+	{
+		printf("[R1]对方已结束发送，本次收到0字节\n");
+	}
+	else
+	{
+		printf("[R1]本次读到%zd字节\n",rv);
+		for(ssize_t i=0;i<rv;i++)
+		{
+			buf[i]=(char)toupper((unsigned char)buf[i]);
+		}
+		ssize_t written = write(client_fd,buf,rv);
+		if(written<0)
+		{
+			perror("write");
+			return -6;
+		}
+		else
+		{
+			printf("[W1] 本次写入 %zd 字节，预期 %zd 字节\n", written, rv);
+		}
+	}
 	close(client_fd);
 	close(listen_fd);
 	printf("[S3]已关闭客户连接和监听套接字\n");
