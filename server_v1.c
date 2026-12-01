@@ -19,7 +19,7 @@ int main(int argc ,char *argv[])
 	socklen_t cli_len = sizeof(cli_addr);
 	char *end;
 	long parsed_port;
-
+	int reuse = 1;
 
 	if(argc !=1)
 	{
@@ -42,6 +42,13 @@ int main(int argc ,char *argv[])
 	{
 		perror("socket");
 		return -1;
+	}
+	
+	if(setsockopt(listen_fd,SOL_SOCKET,SO_REUSEADDR,&reuse,sizeof(reuse)) == -1)
+	{
+		perror("setsockopt");
+		close(listen_fd);
+		return -9;
 	}
 
 	serv_addr.sin_family = AF_INET;
