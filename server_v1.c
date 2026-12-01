@@ -4,8 +4,10 @@
 #include <netinet/in.h>
 #include <unistd.h>
 #include <ctype.h>
+#include <string.h>
+#include <stdlib.h>
 
-int main()
+int main(int argc ,char *argv[])
 {
 	int listen_fd;
 	int client_fd;
@@ -15,7 +17,26 @@ int main()
 	struct sockaddr_in serv_addr = {0};	
 	struct sockaddr_in cli_addr;
 	socklen_t cli_len = sizeof(cli_addr);
+	char *end;
+	long parsed_port;
 
+
+	if(argc !=1)
+	{
+		if(argc!=3||strcmp(argv[1],"-p")!=0)
+		{
+			fprintf(stderr,"用法：%s [-p 端口]\n",argv[0]);
+			return -7;
+		}
+		parsed_port = strtol(argv[2],&end,10);
+		if(end == argv[2] || *end!='\0' || parsed_port<1 || parsed_port>65535)
+		{
+			fprintf(stderr,"端口无效：%s,请输入1-65535之间整数\n",argv[2]);
+			return -8;
+		}
+		port = (int)parsed_port;
+	}
+	
 	listen_fd=socket(AF_INET,SOCK_STREAM,0);
 	if(listen_fd == -1)
 	{
