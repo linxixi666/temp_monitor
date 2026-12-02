@@ -27,6 +27,11 @@ int main(int argc ,char *argv[])
 	struct pollfd fds[1+MAX_CLIENTS];
 	nfds_t nfds = 1; 
 	int ready;
+	char device_id[32];
+	char sample_time[20];
+	char temp_text[32];	
+	char end_mark;
+	int fields;	
 
 	if(argc !=1)
 	{
@@ -147,7 +152,8 @@ int main(int argc ,char *argv[])
 				continue;
 			}
 			client_fd = fds[i].fd;
-			rv = read(client_fd,buf,sizeof(buf));
+			memset(buf,0,sizeof(buf));
+			rv = read(client_fd,buf,sizeof(buf) - 1);
 			if (rv<0)
 			{
 				perror("read");
@@ -159,6 +165,21 @@ int main(int argc ,char *argv[])
 			else
 			{	
 				printf("[R1]本次读到%zd字节\n",rv);
+				printf("收到原文：%s\n",buf);
+
+				fields = sscanf(buf, "%31[^,\n],%19[^,\n],%31[^,\n]%c",
+						device_id,sample_time,temp_text,&end_mark);
+				if(fields == 4 && end_mark == '\n')
+				{
+					double temperature = atof(temp_text);
+					printf("[解析]设备=%s，采样时间=%s，温度=%.2f\n",
+						device_id,sample_time,temperature);
+				}
+				else
+				{
+					fprintf(stderr,"[解析]本次读取未得到一条完整的温度记录\n");
+				}
+
 				for(ssize_t i=0;i<rv;i++)
 				{
 					buf[i]=(char)toupper((unsigned char)buf[i]);
@@ -167,7 +188,7 @@ int main(int argc ,char *argv[])
 				if(written<0)
 				{
 					perror("write");
-
+				
 				}
 				else
 				{
