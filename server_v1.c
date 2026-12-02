@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <poll.h>
 #include <errno.h>
+#include <sqlite3.h>
 
 #define MAX_CLIENTS 2
 
@@ -31,7 +32,9 @@ int main(int argc ,char *argv[])
 	char sample_time[20];
 	char temp_text[32];	
 	char end_mark;
-	int fields;	
+	int fields;
+	sqlite3 *db = NULL;
+	int db_rc;		
 
 	if(argc !=1)
 	{
@@ -81,6 +84,31 @@ int main(int argc ,char *argv[])
 		return -3;
 	}
 
+	db_rc = sqlite3_open("temperature.db",&db);
+	if(db_rc != SQLITE_OK)
+	{
+		fprintf(stderr,"打开temperature.db失败：%s\n",sqlite3_errstr(db_rc));
+		sqlite3_close(db);
+		close(listen_fd);
+		return -12;
+	}
+	printf("[DB]已打开temperature\n");	
+	const char *create_table_sql =
+		"CREATE TABLE IF NOT EXISTS temperature_records ("
+		"device_id TEXT NOT NULL,"
+		"sample_time TEXT NOT NULL,"
+		"temperature REAL NOT NULL"
+		");";
+	db_rc = sqlite3_exec(db,create_table_sql,NULL,NULL,NULL);
+	if(db_rc != SQLITE_OK)
+	{
+		fprintf(stderr,"创建温度记录表失败：%s\n",sqlite3_errmsg(db));
+		sqlite3_close(db);
+		close(listen_fd);
+		return -13; 
+	}	
+	printf("[DB]温度记录表已就绪\n");
+
 	printf("[S1]总机 fd = %d,端口 %d,开始监听\n",listen_fd,port);
 
 	fds[0].fd = listen_fd;
@@ -98,13 +126,15 @@ int main(int argc ,char *argv[])
 		if(ready<0)
 		{
 			perror("poll");
-			close(listen_fd);
+			sqlite3_close(db);    
+			close(listen_fd);    
 			return -10;
 		}
 
 		if(fds[0].revents & (POLLERR | POLLHUP | POLLNVAL))
 		{
 			fprintf(stderr, "监听套接字出现异常，revents=%d\n", fds[0].revents);
+			sqlite3_close(db);    
 			close(listen_fd);
 			return -11;
 		}
@@ -115,6 +145,7 @@ int main(int argc ,char *argv[])
 			if(client_fd == -1)
 			{
 				perror("accept");
+				sqlite3_close(db);    
 				close(listen_fd);
 				return -4;
 			}
@@ -152,6 +183,16 @@ int main(int argc ,char *argv[])
 				continue;
 			}
 			client_fd = fds[i].fd;
+
+
+		}
+		for(nfds_t i = 1;i < polled_nfds;i++)
+		{
+			if((fds[i].revents & (POLLIN | POLLHUP)) == 0)
+			{
+				continue;
+			}
+			client_fd = fds[i].fd;
 			memset(buf,0,sizeof(buf));
 			rv = read(client_fd,buf,sizeof(buf) - 1);
 			if (rv<0)
@@ -173,7 +214,7 @@ int main(int argc ,char *argv[])
 				{
 					double temperature = atof(temp_text);
 					printf("[解析]设备=%s，采样时间=%s，温度=%.2f\n",
-						device_id,sample_time,temperature);
+							device_id,sample_time,temperature);
 				}
 				else
 				{
@@ -188,22 +229,23 @@ int main(int argc ,char *argv[])
 				if(written<0)
 				{
 					perror("write");
-				
+
 				}
 				else
 				{
-					printf("[W1] 本次写入 %zd 字节，预期 %zd 字节\n", written, rv);
-				}		
-			}
+					printf("[W1] 本次写入 %zd 字节，预期 %zd 字节\n",
+							written, rv);
+				}   
+			}       
+
 			close(client_fd);
 			fds[i].fd = -1;
-		}
-	}
+		}           
+	}               
+
+	sqlite3_close(db);
 	close(listen_fd);
-	printf("[S3]已关闭客户连接和监听套接字\n");
+	printf("[S3] 已关闭客户连接和监听套接字\n");
 
 	return 0;
-
-
-
 }
