@@ -215,6 +215,32 @@ int main(int argc ,char *argv[])
 					double temperature = atof(temp_text);
 					printf("[解析]设备=%s，采样时间=%s，温度=%.2f\n",
 							device_id,sample_time,temperature);
+					const char *insert_sql =
+						"INSERT INTO temperature_records "
+						"(device_id, sample_time, temperature) VALUES (?, ?, ?);";
+					sqlite3_stmt *stmt = NULL;
+
+					db_rc = sqlite3_prepare_v2(db, insert_sql, -1, &stmt, NULL);
+					if (db_rc != SQLITE_OK)
+					{
+						fprintf(stderr, "准备插入语句失败：%s\n", sqlite3_errmsg(db));
+					}
+					else if (sqlite3_bind_text(stmt, 1, device_id, -1, SQLITE_TRANSIENT) != SQLITE_OK ||
+							sqlite3_bind_text(stmt, 2, sample_time, -1, SQLITE_TRANSIENT) != SQLITE_OK ||
+							sqlite3_bind_double(stmt, 3,temperature) != SQLITE_OK)
+					{
+						fprintf(stderr, "绑定温度记录失败：%s\n", sqlite3_errmsg(db));
+					}
+					else if (sqlite3_step(stmt) != SQLITE_DONE)
+					{
+						fprintf(stderr, "写入温度记录失败：%s\n", sqlite3_errmsg(db));
+					}
+					else
+					{
+						printf("[DB] 已写入一条温度记录\n");
+					}
+
+					sqlite3_finalize(stmt);
 				}
 				else
 				{
