@@ -19,6 +19,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <stdlib.h>
+#include <time.h>
 
 #define W1_DEFAULT_DIR "/sys/bus/w1/devices"
 
@@ -30,8 +31,14 @@ int main(void)
 	int fd;
 	ssize_t rv;
 	char buf[128];
-
 	dirp = opendir(W1_DEFAULT_DIR);
+	const char device_id[] = "RPi001";
+	char sample_time[20];
+	char report[128];
+	time_t now;
+	struct tm *local_tm;
+	int len;
+
 	if(dirp == NULL)
 	{
 		perror("opendir");
@@ -99,6 +106,37 @@ int main(void)
 	}
 	double temperature = atof(temp_text + 2)/1000.0;
 	printf("[C2 ] 温度为 %.3f 摄氏度\n",temperature);
+	
+	now = time(NULL);
+
+	if(now ==(time_t)-1)
+	{
+		perror("time");
+		return -7;
+	}
+	
+	local_tm = localtime(&now);
+	if(local_tm == NULL)
+	{
+		perror("localtime");
+		return -8;
+	}
+
+	if(strftime(sample_time,sizeof(sample_time),
+				"%Y-%m-%d %H:%M:%S",local_tm) == 0)
+	{
+		fprintf(stderr,"采样时间格式失败\n");
+		return -9;
+	}
+
+	len = snprintf(report,sizeof(report),"%s,%s,%.2f\n",
+			device_id,sample_time,temperature);
+	if(len < 0 || (size_t)len >= sizeof(report))
+	{
+		fprintf(stderr,"生成温度上报行失败\n");
+		return -10;
+	}
+	printf("[C3] %s",report);
 
 	return 0;
 }
