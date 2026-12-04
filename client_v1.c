@@ -41,13 +41,14 @@ int main(void)
 	time_t now;
 	struct tm *local_tm;
 	int len;
-	const char *servip = "localhost";
-	const char *portstr = "10089";
+	const char *servip = "studio.weike-iot.com";
+	const char *portstr = "2789";
 	struct addrinfo hints;
 	struct addrinfo *res = NULL;
 	struct sockaddr_in *addr;
 	int rc;
-
+	struct addrinfo *rp;
+	int sockfd = -1;
 
 	if(dirp == NULL)
 	{
@@ -163,7 +164,35 @@ int main(void)
 	addr = (struct sockaddr_in *)res->ai_addr;
 	printf("[C3] %s 解析得到 %s:%u\n",
 			servip,inet_ntoa(addr->sin_addr),(unsigned)ntohs(addr->sin_port));
+	
+	for(rp = res;rp != NULL;rp = rp->ai_next)
+	{
+		sockfd = socket(rp->ai_family,rp->ai_socktype,rp->ai_protocol);
+		if(sockfd < 0)
+		{
+			perror("socket");
+			continue;
+		}
+
+		if(connect(sockfd,rp->ai_addr,rp->ai_addrlen) == 0)
+		{
+			break;
+		}
+		perror("connect");
+		close(sockfd);
+		sockfd = -1;
+
+	}
+
 	freeaddrinfo(res);
+
+	if(sockfd < 0)
+	{
+		fprintf(stderr,"未能连接到 %s:%s\n",servip,portstr);
+		return -12;
+	}
+	printf("[C3] 已连接 %s:%s\n",servip,portstr);
+	close(sockfd);
 
 	return 0;
 }
