@@ -49,7 +49,8 @@ int main(void)
 	int rc;
 	struct addrinfo *rp;
 	int sockfd = -1;
-	size_t sent = 0;
+	unsigned int interval_seconds = 10;
+
 
 	if(dirp == NULL)
 	{
@@ -84,146 +85,151 @@ int main(void)
 	snprintf(path,sizeof(path),"%s/%s/w1_slave",W1_DEFAULT_DIR,entry->d_name);
 	printf("[C2] 温度文件路径：%s\n",path);
 	closedir(dirp);
-	fd = open(path,O_RDONLY);
-	if(fd < 0)
-	{
-		perror("open w1_slave");
-		return -3;
-	}
 
-	memset(buf,0,sizeof(buf));
-	rv = read(fd,buf,sizeof(buf) - 1);
-	if(rv < 0)
+	while(1)
 	{
-		perror("read w1_slave");
-		close(fd);
-		return -4;
-	}
 
-	close(fd);
-	printf("[C2] 从温度文件读到 %zd 字节\n%s",rv,buf);
+		fd = open(path,O_RDONLY);
+		if(fd < 0)
+		{
+			perror("open w1_slave");
+			return -3;
+		}
 
-	if(strstr(buf,"YES\n") == NULL)
-	{
-		fprintf(stderr,"本次采样未通过 CRC 校验\n");
+		memset(buf,0,sizeof(buf));
+		rv = read(fd,buf,sizeof(buf) - 1);
+		if(rv < 0)
+		{
+			perror("read w1_slave");
 			close(fd);
-		return -5;
-	}
+			return -4;
+		}
 
-    char *temp_text = strstr(buf,"t=");
-	if(temp_text == NULL)
-	{
-		fprintf(stderr,"温度文件未找到 t=\n");
-		return -6;
-	}
-	double temperature = atof(temp_text + 2)/1000.0;
-	printf("[C2 ] 温度为 %.3f 摄氏度\n",temperature);
-	
-	now = time(NULL);
+		close(fd);
+		printf("[C2] 从温度文件读到 %zd 字节\n%s",rv,buf);
 
-	if(now ==(time_t)-1)
-	{
-		perror("time");
-		return -7;
-	}
-	
-	local_tm = localtime(&now);
-	if(local_tm == NULL)
-	{
-		perror("localtime");
-		return -8;
-	}
+		if(strstr(buf,"YES\n") == NULL)
+		{
+			fprintf(stderr,"本次采样未通过 CRC 校验\n");
+			close(fd);
+			return -5;
+		}
 
-	if(strftime(sample_time,sizeof(sample_time),
-				"%Y-%m-%d %H:%M:%S",local_tm) == 0)
-	{
-		fprintf(stderr,"采样时间格式失败\n");
-		return -9;
-	}
+		char *temp_text = strstr(buf,"t=");
+		if(temp_text == NULL)
+		{
+			fprintf(stderr,"温度文件未找到 t=\n");
+			return -6;
+		}
+		double temperature = atof(temp_text + 2)/1000.0;
+		printf("[C2 ] 温度为 %.3f 摄氏度\n",temperature);
 
-	len = snprintf(report,sizeof(report),"%s,%s,%.2f\n",
-			device_id,sample_time,temperature);
-	if(len < 0 || (size_t)len >= sizeof(report))
-	{
-		fprintf(stderr,"生成温度上报行失败\n");
-		return -10;
-	}
-	printf("[C3] %s",report);
-	
-	memset(&hints,0,sizeof(hints));
-	hints.ai_family = AF_INET;
-	hints.ai_socktype = SOCK_STREAM;
+		now = time(NULL);
 
-	rc = getaddrinfo(servip,portstr,&hints,&res);
+		if(now ==(time_t)-1)
+		{
+			perror("time");
+			return -7;
+		}
 
-	if(rc != 0)
-	{
-		fprintf(stderr,"解析 %s 失败：%s\n",servip,gai_strerror(rc));
-		return -11;
-	}
+		local_tm = localtime(&now);
+		if(local_tm == NULL)
+		{
+			perror("localtime");
+			return -8;
+		}
 
-	addr = (struct sockaddr_in *)res->ai_addr;
-	printf("[C3] %s 解析得到 %s:%u\n",
-			servip,inet_ntoa(addr->sin_addr),(unsigned)ntohs(addr->sin_port));
-	
-	for(rp = res;rp != NULL;rp = rp->ai_next)
-	{
-		sockfd = socket(rp->ai_family,rp->ai_socktype,rp->ai_protocol);
+		if(strftime(sample_time,sizeof(sample_time),
+					"%Y-%m-%d %H:%M:%S",local_tm) == 0)
+		{
+			fprintf(stderr,"采样时间格式失败\n");
+			return -9;
+		}
+
+		len = snprintf(report,sizeof(report),"%s,%s,%.2f\n",
+				device_id,sample_time,temperature);
+		if(len < 0 || (size_t)len >= sizeof(report))
+		{
+			fprintf(stderr,"生成温度上报行失败\n");
+			return -10;
+		}
+		printf("[C3] %s",report);
+
+		memset(&hints,0,sizeof(hints));
+		hints.ai_family = AF_INET;
+		hints.ai_socktype = SOCK_STREAM;
+
+		rc = getaddrinfo(servip,portstr,&hints,&res);
+
+		if(rc != 0)
+		{
+			fprintf(stderr,"解析 %s 失败：%s\n",servip,gai_strerror(rc));
+			return -11;
+		}
+
+		addr = (struct sockaddr_in *)res->ai_addr;
+		printf("[C3] %s 解析得到 %s:%u\n",
+				servip,inet_ntoa(addr->sin_addr),(unsigned)ntohs(addr->sin_port));
+
+		for(rp = res;rp != NULL;rp = rp->ai_next)
+		{
+			sockfd = socket(rp->ai_family,rp->ai_socktype,rp->ai_protocol);
+			if(sockfd < 0)
+			{
+				perror("socket");
+				continue;
+			}
+
+			if(connect(sockfd,rp->ai_addr,rp->ai_addrlen) == 0)
+			{
+				break;
+			}
+			perror("connect");
+			close(sockfd);
+			sockfd = -1;
+
+		}
+
+		freeaddrinfo(res);
+
 		if(sockfd < 0)
 		{
-			perror("socket");
-			continue;
+			fprintf(stderr,"未能连接到 %s:%s\n",servip,portstr);
+			return -12;
 		}
+		printf("[C3] 已连接 %s:%s\n",servip,portstr);
 
-		if(connect(sockfd,rp->ai_addr,rp->ai_addrlen) == 0)
+		size_t total = (size_t)len;
+		size_t sent = 0;
+		while(sent < total)
 		{
-			break;
+			ssize_t n = send(sockfd,report + sent ,total-sent,MSG_NOSIGNAL);
+
+			if(n < 0 && errno == EINTR)
+			{
+				continue;
+			}
+
+			if(n <= 0)
+			{
+				if(n < 0)
+				{
+					perror("send");
+				}
+				else
+				{
+					fprintf(stderr,"发送温度记录,本次发送了0字节\n");
+				}
+
+				close(sockfd);
+				return -13;
+			}
+			sent += (size_t)n;
 		}
-		perror("connect");
+		printf("[C3]温度上报行已发送，共 %zu 字节\n",sent);
 		close(sockfd);
-		sockfd = -1;
-
+		sleep(interval_seconds);
 	}
-
-	freeaddrinfo(res);
-
-	if(sockfd < 0)
-	{
-		fprintf(stderr,"未能连接到 %s:%s\n",servip,portstr);
-		return -12;
-	}
-	printf("[C3] 已连接 %s:%s\n",servip,portstr);
-
-	size_t total = (size_t)len;
-
-	while(sent < total)
-	{
-		ssize_t n = send(sockfd,report + sent ,total-sent,MSG_NOSIGNAL);
-
-		if(n < 0 && errno == EINTR)
-		{
-			continue;
-		}
-
-		if(n <= 0)
-		{
-			if(n < 0)
-			{
-				perror("send");
-			}
-			else
-			{
-				fprintf(stderr,"发送温度记录,本次发送了0字节\n");
-			}
-
-			close(sockfd);
-			return -13;
-		}
-		sent += (size_t)n;
-	}
-	printf("[C3]温度上报行已发送，共 %zu 字节\n",sent);
-	close(sockfd);
-
 	return 0;
 }
 ;
