@@ -49,6 +49,7 @@ int main(void)
 	int rc;
 	struct addrinfo *rp;
 	int sockfd = -1;
+	size_t sent = 0;
 
 	if(dirp == NULL)
 	{
@@ -192,8 +193,37 @@ int main(void)
 		return -12;
 	}
 	printf("[C3] 已连接 %s:%s\n",servip,portstr);
+
+	size_t total = (size_t)len;
+
+	while(sent < total)
+	{
+		ssize_t n = send(sockfd,report + sent ,total-sent,MSG_NOSIGNAL);
+
+		if(n < 0 && errno == EINTR)
+		{
+			continue;
+		}
+
+		if(n <= 0)
+		{
+			if(n < 0)
+			{
+				perror("send");
+			}
+			else
+			{
+				fprintf(stderr,"发送温度记录,本次发送了0字节\n");
+			}
+
+			close(sockfd);
+			return -13;
+		}
+		sent += (size_t)n;
+	}
+	printf("[C3]温度上报行已发送，共 %zu 字节\n",sent);
 	close(sockfd);
 
 	return 0;
 }
-
+;
