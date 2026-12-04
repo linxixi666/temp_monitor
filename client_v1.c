@@ -20,6 +20,9 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include <time.h>
+#include <sys/socket.h>
+#include <netdb.h>
+#include <arpa/inet.h>
 
 #define W1_DEFAULT_DIR "/sys/bus/w1/devices"
 
@@ -38,6 +41,13 @@ int main(void)
 	time_t now;
 	struct tm *local_tm;
 	int len;
+	const char *servip = "localhost";
+	const char *portstr = "10089";
+	struct addrinfo hints;
+	struct addrinfo *res = NULL;
+	struct sockaddr_in *addr;
+	int rc;
+
 
 	if(dirp == NULL)
 	{
@@ -137,6 +147,23 @@ int main(void)
 		return -10;
 	}
 	printf("[C3] %s",report);
+	
+	memset(&hints,0,sizeof(hints));
+	hints.ai_family = AF_INET;
+	hints.ai_socktype = SOCK_STREAM;
+
+	rc = getaddrinfo(servip,portstr,&hints,&res);
+
+	if(rc != 0)
+	{
+		fprintf(stderr,"解析 %s 失败：%s\n",servip,gai_strerror(rc));
+		return -11;
+	}
+
+	addr = (struct sockaddr_in *)res->ai_addr;
+	printf("[C3] %s 解析得到 %s:%u\n",
+			servip,inet_ntoa(addr->sin_addr),(unsigned)ntohs(addr->sin_port));
+	freeaddrinfo(res);
 
 	return 0;
 }
