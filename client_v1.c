@@ -23,10 +23,26 @@
 #include <sys/socket.h>
 #include <netdb.h>
 #include <arpa/inet.h>
+#include <limits.h>
 
 #define W1_DEFAULT_DIR "/sys/bus/w1/devices"
 
-int main(void)
+static unsigned int parse_positive(const char *text,unsigned int max_value)
+{
+	char *end;
+	unsigned long value;
+
+	errno = 0;
+	value = strtoul(text,&end,10);
+
+	if(errno == ERANGE || *end != '\0' || value == 0 || value > max_value)
+	{
+		return 0;
+	}
+	return (unsigned int)value;
+}
+
+int main(int argc,char *argv[])
 {
 	DIR *dirp;
 	struct dirent *entry;
@@ -34,7 +50,6 @@ int main(void)
 	int fd;
 	ssize_t rv;
 	char buf[128];
-	dirp = opendir(W1_DEFAULT_DIR);
 	const char device_id[] = "RPi001";
 	char sample_time[20];
 	char report[128];
@@ -50,8 +65,57 @@ int main(void)
 	struct addrinfo *rp;
 	int sockfd = -1;
 	unsigned int interval_seconds = 10;
+	int opt;
 
 
+	while ((opt = getopt(argc, argv, "t:i:p:")) != -1)
+	{
+		switch (opt)
+		{
+			case 't':
+				interval_seconds = parse_positive(optarg, UINT_MAX);
+				if (interval_seconds == 0)
+				{
+					fprintf(stderr, "采样间隔无效：%s，请输入正整数秒数\n", optarg);
+					return 1;
+				}
+				break;
+
+			case 'i':
+				if (optarg[0] == '\0')
+				{
+					fprintf(stderr, "服务器地址不能为空\n");
+					return 1;
+				}
+				servip = optarg;
+				break;
+
+			case 'p':
+				if (parse_positive(optarg, 65535) == 0)
+				{
+					fprintf(stderr, "端口无效：%s，请输入 1 到 65535 的整数\n", optarg);
+					return 1;
+				}
+				portstr = optarg;
+				break;
+
+			default:
+				fprintf(stderr, "用法：%s [-t 秒数] [-i 域名或IP] [-p 端口]\n",
+						argv[0]);
+				return 1;
+		}
+	}
+
+	if (optind < argc)
+	{
+		fprintf(stderr, "多余的参数：%s\n", argv[optind]);
+		return 1;
+	}
+
+	printf("[配置] 服务器=%s:%s，每轮等待=%u秒\n",
+			servip, portstr, interval_seconds);
+
+	dirp = opendir(W1_DEFAULT_DIR);
 	if(dirp == NULL)
 	{
 		perror("opendir");
