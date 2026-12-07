@@ -15,6 +15,9 @@
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <unistd.h>
 
 int ds18b20_find_path(const char *dev_dir, char *path, size_t path_size)
 {
@@ -68,4 +71,58 @@ int ds18b20_find_path(const char *dev_dir, char *path, size_t path_size)
 	return 0;
 }
 
+int ds18b20_read_temperature(const char *path, double *temperature)
+{
+	int fd;
+	ssize_t rv;
+	char buf[128];
+	char *temp_text;
+
+	fd = open(path, O_RDONLY);
+	if (fd < 0)
+	{
+		perror("open w1_slave");
+		return -3;
+	}
+
+	memset(buf, 0, sizeof(buf));
+	do
+	{
+		rv = read(fd, buf, sizeof(buf) - 1);
+	} while (rv < 0 && errno == EINTR);
+
+	if (rv < 0)
+	{
+		perror("read w1_slave");
+		close(fd);
+		return -4;
+	}
+
+	close(fd);
+
+	if (rv == 0)
+	{
+		fprintf(stderr, "温度文件没有返回数据\n");
+		return -4;
+	}
+
+	printf("[C2] 从温度文件读到 %zd 字节\n%s", rv, buf);
+
+	if (strstr(buf, "YES\n") == NULL)
+	{
+		fprintf(stderr, "本次采样未通过 CRC 校验\n");
+		return -5;
+	}
+
+	temp_text = strstr(buf, "t=");
+	if (temp_text == NULL)
+	{
+		fprintf(stderr, "温度文件未找到 t=\n");
+		return -6;
+	}
+
+	*temperature = atof(temp_text + 2) / 1000.0;
+
+	return 0;
+}
 

@@ -45,9 +45,6 @@ static unsigned int parse_positive(const char *text,unsigned int max_value)
 int main(int argc,char *argv[])
 {
 	char path[512];
-	int fd;
-	ssize_t rv;
-	char buf[128];
 	const char device_id[] = "RPi001";
 	char sample_time[20];
 	char report[128];
@@ -123,41 +120,15 @@ int main(int argc,char *argv[])
 
 while(1)
 {
+	double temperature;
 
-	fd = open(path,O_RDONLY);
-	if(fd < 0)
+	rc = ds18b20_read_temperature(path,&temperature);
+	if(rc !=0)
 	{
-		perror("open w1_slave");
-		return -3;
+		return rc;
 	}
+	printf("[C2] 温度为 %.3f 摄氏度\n",temperature);
 
-	memset(buf,0,sizeof(buf));
-	rv = read(fd,buf,sizeof(buf) - 1);
-	if(rv < 0)
-	{
-		perror("read w1_slave");
-		close(fd);
-		return -4;
-	}
-
-	close(fd);
-	printf("[C2] 从温度文件读到 %zd 字节\n%s",rv,buf);
-
-	if(strstr(buf,"YES\n") == NULL)
-	{
-		fprintf(stderr,"本次采样未通过 CRC 校验\n");
-		close(fd);
-		return -5;
-	}
-
-	char *temp_text = strstr(buf,"t=");
-	if(temp_text == NULL)
-	{
-		fprintf(stderr,"温度文件未找到 t=\n");
-		return -6;
-	}
-	double temperature = atof(temp_text + 2)/1000.0;
-	printf("[C2 ] 温度为 %.3f 摄氏度\n",temperature);
 
 	now = time(NULL);
 
