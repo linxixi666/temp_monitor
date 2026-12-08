@@ -11,7 +11,7 @@
  *                 
  *********************************************************************************
  */
-
+#include "socket.h"
 #include "ds18b20.h"
 #include <errno.h>
 #include <stdio.h>
@@ -53,11 +53,7 @@ int main(int argc,char *argv[])
 	int len;
 	const char *servip = "studio.weike-iot.com";
 	const char *portstr = "2789";
-	struct addrinfo hints;
-	struct addrinfo *res = NULL;
-	struct sockaddr_in *addr;
 	int rc;
-	struct addrinfo *rp;
 	int sockfd = -1;
 	unsigned int interval_seconds = 10;
 	int opt;
@@ -161,47 +157,10 @@ while(1)
 	}
 	printf("[C3] %s",report);
 
-	memset(&hints,0,sizeof(hints));
-	hints.ai_family = AF_INET;
-	hints.ai_socktype = SOCK_STREAM;
-
-	rc = getaddrinfo(servip,portstr,&hints,&res);
-
-	if(rc != 0)
-	{
-		fprintf(stderr,"解析 %s 失败：%s\n",servip,gai_strerror(rc));
-		return -11;
-	}
-
-	addr = (struct sockaddr_in *)res->ai_addr;
-	printf("[C3] %s 解析得到 %s:%u\n",
-			servip,inet_ntoa(addr->sin_addr),(unsigned)ntohs(addr->sin_port));
-
-	for(rp = res;rp != NULL;rp = rp->ai_next)
-	{
-		sockfd = socket(rp->ai_family,rp->ai_socktype,rp->ai_protocol);
-		if(sockfd < 0)
-		{
-			perror("socket");
-			continue;
-		}
-
-		if(connect(sockfd,rp->ai_addr,rp->ai_addrlen) == 0)
-		{
-			break;
-		}
-		perror("connect");
-		close(sockfd);
-		sockfd = -1;
-
-	}
-
-	freeaddrinfo(res);
-
+	sockfd = tcp_connect_server(servip,portstr);
 	if(sockfd < 0)
 	{
-		fprintf(stderr,"未能连接到 %s:%s\n",servip,portstr);
-		return -12;
+		return sockfd;
 	}
 	printf("[C3] 已连接 %s:%s\n",servip,portstr);
 
