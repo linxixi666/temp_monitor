@@ -18,6 +18,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <errno.h>
 
 int tcp_connect_server(const char *host, const char *port)
 {
@@ -59,8 +60,7 @@ int tcp_connect_server(const char *host, const char *port)
 		}
 
 		perror("connect");
-		close(sockfd);
-		sockfd = -1;
+		tcp_close(&sockfd);
 	}
 
 	freeaddrinfo(res);
@@ -74,3 +74,46 @@ int tcp_connect_server(const char *host, const char *port)
 	return sockfd;
 }
 
+int tcp_send_all(int sockfd, const char *data, size_t len)
+{
+	size_t sent = 0;
+
+	while (sent < len)
+	{
+		ssize_t n = send(sockfd, data + sent, len - sent, MSG_NOSIGNAL);
+
+		if (n < 0 && errno == EINTR)
+		{
+			continue;
+		}
+
+		if (n < 0)
+		{
+			perror("send");
+			return -1;
+		}
+
+		if (n == 0)
+		{
+			fprintf(stderr, "发送温度记录时，本次发送了 0 字节\n");
+			return -1;
+		}
+
+		sent += (size_t)n;
+	}
+
+	return 0;
+}
+
+void tcp_close(int *sockfd)
+{
+	if (*sockfd >= 0)
+	{
+		if (close(*sockfd) < 0)
+		{
+			perror("close socket");
+		}
+
+		*sockfd = -1;
+	}
+}

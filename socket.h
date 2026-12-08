@@ -13,7 +13,11 @@
 #ifndef TEMP_MONITOR_SOCKET_H
 #define TEMP_MONITOR_SOCKET_H
 
+#include <stddef.h>
+
 int tcp_connect_server(const char *host, const char *port);
+int tcp_send_all(int sockfd,const char *data,size_t len);
+void tcp_close(int *sockfd);
 
 #endif
 

@@ -114,87 +114,71 @@ int main(int argc,char *argv[])
 
 	printf("[C2] 温度文件路径：%s\n", path);
 
-while(1)
-{
-	double temperature;
-
-	rc = ds18b20_read_temperature(path,&temperature);
-	if(rc !=0)
+	while(1)
 	{
-		return rc;
-	}
-	printf("[C2] 温度为 %.3f 摄氏度\n",temperature);
+		double temperature;
 
-
-	now = time(NULL);
-
-	if(now ==(time_t)-1)
-	{
-		perror("time");
-		return -7;
-	}
-
-	local_tm = localtime(&now);
-	if(local_tm == NULL)
-	{
-		perror("localtime");
-		return -8;
-	}
-
-	if(strftime(sample_time,sizeof(sample_time),
-				"%Y-%m-%d %H:%M:%S",local_tm) == 0)
-	{
-		fprintf(stderr,"采样时间格式失败\n");
-		return -9;
-	}
-
-	len = snprintf(report,sizeof(report),"%s,%s,%.2f\n",
-			device_id,sample_time,temperature);
-	if(len < 0 || (size_t)len >= sizeof(report))
-	{
-		fprintf(stderr,"生成温度上报行失败\n");
-		return -10;
-	}
-	printf("[C3] %s",report);
-
-	sockfd = tcp_connect_server(servip,portstr);
-	if(sockfd < 0)
-	{
-		return sockfd;
-	}
-	printf("[C3] 已连接 %s:%s\n",servip,portstr);
-
-	size_t total = (size_t)len;
-	size_t sent = 0;
-	while(sent < total)
-	{
-		ssize_t n = send(sockfd,report + sent ,total-sent,MSG_NOSIGNAL);
-
-		if(n < 0 && errno == EINTR)
+		rc = ds18b20_read_temperature(path,&temperature);
+		if(rc !=0)
 		{
-			continue;
+			return rc;
+		}
+		printf("[C2] 温度为 %.3f 摄氏度\n",temperature);
+
+
+		now = time(NULL);
+
+		if(now ==(time_t)-1)
+		{
+			perror("time");
+			return -7;
 		}
 
-		if(n <= 0)
+		local_tm = localtime(&now);
+		if(local_tm == NULL)
 		{
-			if(n < 0)
-			{
-				perror("send");
-			}
-			else
-			{
-				fprintf(stderr,"发送温度记录,本次发送了0字节\n");
-			}
+			perror("localtime");
+			return -8;
+		}
 
-			close(sockfd);
+		if(strftime(sample_time,sizeof(sample_time),
+					"%Y-%m-%d %H:%M:%S",local_tm) == 0)
+		{
+			fprintf(stderr,"采样时间格式失败\n");
+			return -9;
+		}
+
+		len = snprintf(report,sizeof(report),"%s,%s,%.2f\n",
+				device_id,sample_time,temperature);
+		if(len < 0 || (size_t)len >= sizeof(report))
+		{
+			fprintf(stderr,"生成温度上报行失败\n");
+			return -10;
+		}
+		printf("[C3] %s",report);
+
+		sockfd = tcp_connect_server(servip,portstr);
+		if(sockfd < 0)
+		{
+			return sockfd;
+		}
+		printf("[C3] 已连接 %s:%s\n",servip,portstr);
+
+		rc = tcp_send_all(sockfd, report, (size_t)len);
+		tcp_close(&sockfd);
+
+		if (rc < 0)
+		{
 			return -13;
 		}
-		sent += (size_t)n;
+
+		printf("[C3] 温度上报行已发送，共 %d 字节\n", len);
+
+		sleep(interval_seconds);
+
 	}
-	printf("[C3]温度上报行已发送，共 %zu 字节\n",sent);
-	close(sockfd);
-	sleep(interval_seconds);
-}
+
+
 return 0;
 }
-;
+
