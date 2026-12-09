@@ -1,6 +1,9 @@
 CC = gcc
 CFLAGS = -Wall -Wextra
 
+.DEFAULT_GOAL := client
+-include Makefile.server
+
 client:client_v1.o ds18b20.o socket.o packet.o
 	$(CC) -o client client_v1.o ds18b20.o socket.o packet.o
 

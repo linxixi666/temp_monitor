@@ -1,0 +1,20 @@
+CJSON_PREFIX ?= $(HOME)/cjson-1.7.15-1ubuntu0.1
+MYSQL_PREFIX ?= $(HOME)/mysql-client
+LIBSUBDIR ?= usr/lib/x86_64-linux-gnu
+CJSON_LIBDIR := $(CJSON_PREFIX)/$(LIBSUBDIR)
+MYSQL_LIBDIR := $(MYSQL_PREFIX)/$(LIBSUBDIR)
+
+CXXFLAGS ?= -Wall -Wextra -std=c++17
+SERVER_INCLUDES := -I$(CJSON_PREFIX)/usr/include -I$(MYSQL_PREFIX)/usr/include
+SERVER_LIBS := -L$(CJSON_LIBDIR) -L$(MYSQL_LIBDIR) \
+               -Wl,-rpath,$(CJSON_LIBDIR) -Wl,-rpath,$(MYSQL_LIBDIR) \
+               -lcjson -lmysqlclient
+
+server_v2: server_v2.o database.o
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^ $(SERVER_LIBS) $(LDLIBS)
+
+server_v2.o: server_v2.cpp database.h
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(SERVER_INCLUDES) -c $< -o $@
+
+database.o: database.cpp database.h
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(SERVER_INCLUDES) -c $< -o $@
