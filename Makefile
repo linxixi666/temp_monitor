@@ -1,10 +1,10 @@
 CC = gcc
 CFLAGS = -Wall -Wextra
 
-client:client_v1.o ds18b20.o socket.o packet.o
-	$(CC) -o client client_v1.o ds18b20.o socket.o packet.o
+client:client_v1.o ds18b20.o socket.o packet.o third_party/rxi-log/log.o
+	$(CC) -o $@ $^
 
-client_v1.o: client_v1.c ds18b20.h socket.h packet.h
+client_v1.o: client_v1.c ds18b20.h socket.h packet.h third_party/rxi-log/log.h
 	$(CC) $(CFLAGS) -c client_v1.c -o client_v1.o 
 
 ds18b20.o: ds18b20.c ds18b20.h
@@ -15,3 +15,6 @@ socket.o: socket.c socket.h
 
 packet.o: packet.c packet.h
 		$(CC) $(CFLAGS) -c packet.c -o packet.o
+
+third_party/rxi-log/log.o: third_party/rxi-log/log.c third_party/rxi-log/log.h
+		$(CC) $(CFLAGS) -c $< -o $@

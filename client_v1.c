@@ -25,6 +25,7 @@
 #include <arpa/inet.h>
 #include <limits.h>
 #include "packet.h"
+#include "third_party/rxi-log/log.h"
 
 #define W1_DEFAULT_DIR "/sys/bus/w1/devices"
 
@@ -58,9 +59,9 @@ int main(int argc,char *argv[])
 	int sockfd = -1;
 	unsigned int interval_seconds = 10;
 	int opt;
+	int log_level = LOG_INFO;
 
-
-	while ((opt = getopt(argc, argv, "t:i:p:")) != -1)
+	while ((opt = getopt(argc, argv, "t:i:p:d")) != -1)
 	{
 		switch (opt)
 		{
@@ -91,6 +92,10 @@ int main(int argc,char *argv[])
 				portstr = optarg;
 				break;
 
+			case 'd':
+				log_level = LOG_DEBUG;
+				break;
+
 			default:
 				fprintf(stderr, "用法：%s [-t 秒数] [-i 域名或IP] [-p 端口]\n",
 						argv[0]);
@@ -104,7 +109,8 @@ int main(int argc,char *argv[])
 		return 1;
 	}
 
-	printf("[配置] 服务器=%s:%s，每轮等待=%u秒\n",
+	log_set_level(log_level);
+	log_info("[配置] 服务器=%s:%s，每轮等待=%u秒",
 			servip, portstr, interval_seconds);
 
 	rc = ds18b20_find_path(W1_DEFAULT_DIR, path, sizeof(path));
@@ -157,6 +163,7 @@ int main(int argc,char *argv[])
 			fprintf(stderr,"生成温度上报行失败\n");
 			return -10;
 		}
+		log_debug("[打包] 本次温度上报行长度为 %d 字节", len);
 		printf("[C3] %s",report);
 
 		sockfd = tcp_connect_server(servip,portstr);
