@@ -24,6 +24,7 @@
 #include <netdb.h>
 #include <arpa/inet.h>
 #include <limits.h>
+#include "packet.h"
 
 #define W1_DEFAULT_DIR "/sys/bus/w1/devices"
 
@@ -148,9 +149,10 @@ int main(int argc,char *argv[])
 			return -9;
 		}
 
-		len = snprintf(report,sizeof(report),"%s,%s,%.2f\n",
-				device_id,sample_time,temperature);
-		if(len < 0 || (size_t)len >= sizeof(report))
+		len = packet_build_json(device_id, sample_time, temperature,
+				report, sizeof(report));
+
+		if(len < 0)
 		{
 			fprintf(stderr,"生成温度上报行失败\n");
 			return -10;
@@ -179,6 +181,6 @@ int main(int argc,char *argv[])
 	}
 
 
-return 0;
+	return 0;
 }
 
