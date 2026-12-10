@@ -281,6 +281,17 @@ int main(int argc ,char *argv[])
                     else
                     {
                         printf("[DB] 已写入一条温度记录\n");
+
+                        ssize_t n;
+                        do
+                        {
+                            n = send(client_fd, "1", 1, MSG_NOSIGNAL);
+                        }while(n<0 && errno ==EINTR);
+
+                        if(n < 0)
+                        {
+                            perror("send 入库确认");
+                        }
                     }
 
                     sqlite3_finalize(stmt);
@@ -290,21 +301,6 @@ int main(int argc ,char *argv[])
                     fprintf(stderr,"[解析] 温度 JSON 格式或字段无效\n");
                 }
 
-                for(ssize_t i=0;i<rv;i++)
-                {
-                    buf[i]=(char)toupper((unsigned char)buf[i]);
-                }
-                ssize_t written = write(client_fd,buf,rv);
-                if(written<0)
-                {
-                    perror("write");
-
-                }
-                else
-                {
-                    printf("[W1] 本次写入 %zd 字节，预期 %zd 字节\n",
-                            written, rv);
-                }   
             }       
 
             close(client_fd);

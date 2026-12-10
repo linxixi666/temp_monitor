@@ -26,6 +26,7 @@
 #include <limits.h>
 #include "packet.h"
 #include "third_party/rxi-log/log.h"
+#include "database.h"
 
 #define W1_DEFAULT_DIR "/sys/bus/w1/devices"
 
@@ -56,7 +57,6 @@ int main(int argc,char *argv[])
 	const char *servip = "studio.weike-iot.com";
 	const char *portstr = "2789";
 	int rc;
-	int sockfd = -1;
 	unsigned int interval_seconds = 10;
 	int opt;
 	int log_level = LOG_INFO;
@@ -165,24 +165,62 @@ int main(int argc,char *argv[])
 		}
 		log_debug("[打包] 本次温度上报行长度为 %d 字节", len);
 		printf("[C3] %s",report);
-
-		sockfd = tcp_connect_server(servip,portstr);
-		if(sockfd < 0)
+		sqlite3 *db = pending_db_open("pending.db");
+		if (db == NULL)
 		{
-			return sockfd;
+			return -1;
 		}
-		printf("[C3] 已连接 %s:%s\n",servip,portstr);
 
-		rc = tcp_send_all(sockfd, report, (size_t)len);
-		tcp_close(&sockfd);
-
+		rc = tcp_send_report_confirmed(servip, portstr, report, (size_t)len);
 		if (rc < 0)
 		{
-			return -13;
+			rc = pending_db_add(db, report);
+			if (rc != 0)
+			{
+				log_error("[缓存] 保存失败，采样时间 %s", sample_time);
+				sqlite3_close(db);
+				return -1;
+			}
+
+			log_warn("[缓存] 未收到入库确认，采样时间 %s 的记录已暂存",
+					sample_time);
+		}
+		else
+		{
+			sqlite3_int64 pending_id;
+			char pending_report[sizeof(report)];
+
+			log_info("[上报] 本轮样本已确认，采样时间 %s", sample_time);
+
+			rc = pending_db_peek(db, &pending_id, pending_report,
+					sizeof(pending_report));
+			if (rc < 0)
+			{
+				log_error("[补发] 读取缓存失败");
+			}
+			else if (rc == 1)
+			{
+				rc = tcp_send_report_confirmed(servip, portstr, pending_report,
+						strlen(pending_report));
+				if (rc < 0)
+				{
+					log_warn("[补发] id=%lld 未收到确认，保留记录",
+							(long long)pending_id);
+				}
+				else if (pending_db_remove(db, pending_id) != 0)
+				{
+					log_error("[补发] id=%lld 已确认，本地删除失败",
+							(long long)pending_id);
+				}
+				else
+				{
+					log_info("[补发] id=%lld 已确认，已清理本地记录",
+							(long long)pending_id);
+				}
+			}
 		}
 
-		printf("[C3] 温度上报行已发送，共 %d 字节\n", len);
-
+		sqlite3_close(db);
 		sleep(interval_seconds);
 
 	}

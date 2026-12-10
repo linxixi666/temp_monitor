@@ -19,6 +19,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #include <errno.h>
+#include <sys/time.h>
 
 int tcp_connect_server(const char *host, const char *port)
 {
@@ -116,4 +117,48 @@ void tcp_close(int *sockfd)
 
 		*sockfd = -1;
 	}
+}
+
+int tcp_send_report_confirmed(const char *host, const char *port,
+		const char *report, size_t len)
+{
+	struct timeval timeout = { .tv_sec = 3, .tv_usec = 0 };
+	char ack;
+	ssize_t n;
+	int result = -1;
+	int sockfd = tcp_connect_server(host, port);
+
+	if (sockfd < 0)
+	{
+		return -1;
+	}
+
+	if (setsockopt(sockfd, SOL_SOCKET, SO_RCVTIMEO,
+				&timeout, sizeof(timeout)) < 0)
+	{
+		perror("setsockopt SO_RCVTIMEO");
+	}
+	else if (tcp_send_all(sockfd, report, len) >= 0)
+	{
+		do
+		{
+			n = recv(sockfd, &ack, sizeof(ack), 0);
+		} while (n < 0 && errno == EINTR);
+
+		if (n == 1 && ack == '1')
+		{
+			result = 0;
+		}
+		else if (n < 0)
+		{
+			perror("recv 入库确认");
+		}
+		else
+		{
+			fprintf(stderr, "服务端未返回预期的入库确认\n");
+		}
+	}
+
+	tcp_close(&sockfd);
+	return result;
 }

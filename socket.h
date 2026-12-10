@@ -18,6 +18,9 @@
 int tcp_connect_server(const char *host, const char *port);
 int tcp_send_all(int sockfd,const char *data,size_t len);
 void tcp_close(int *sockfd);
+int tcp_send_report_confirmed(const char *host, const char *port,
+		                              const char *report, size_t len);
+
 
 #endif
 
