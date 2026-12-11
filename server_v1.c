@@ -51,6 +51,39 @@ static int parse_temperature_json(const char *text,
 
 }
 
+static int save_temperature_record(sqlite3 *db, const char *device_id,
+        const char *sample_time, double temperature)
+{
+    const char *sql =
+        "INSERT INTO temperature_records "
+        "(device_id, sample_time, temperature) VALUES (?, ?, ?)";
+    sqlite3_stmt *stmt = NULL;
+    int result = -1;
+
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK)
+    {
+        fprintf(stderr, "准备插入语句失败：%s\n", sqlite3_errmsg(db));
+        return -1;
+    }
+
+    if (sqlite3_bind_text(stmt, 1, device_id, -1, SQLITE_TRANSIENT) != SQLITE_OK ||
+            sqlite3_bind_text(stmt, 2, sample_time, -1, SQLITE_TRANSIENT) != SQLITE_OK ||
+            sqlite3_bind_double(stmt, 3, temperature) != SQLITE_OK)
+    {
+        fprintf(stderr, "绑定温度记录失败：%s\n", sqlite3_errmsg(db));
+    }
+    else if (sqlite3_step(stmt) != SQLITE_DONE)
+    {
+        fprintf(stderr, "写入温度记录失败：%s\n", sqlite3_errmsg(db));
+    }
+    else
+    {
+        result = 0;
+    }
+
+    sqlite3_finalize(stmt);
+    return result;
+}
 
 int main(int argc ,char *argv[])
 {
@@ -250,51 +283,27 @@ int main(int argc ,char *argv[])
                             sample_time, sizeof(sample_time),
                             &temperature) == 0)
                 {
-                    
+
                     printf("[解析]设备=%s，采样时间=%s，温度=%.2f\n",
                             device_id,sample_time,temperature);
-                    const char *insert_sql =
-                        "INSERT INTO temperature_records "
-                        "(device_id, sample_time, temperature) VALUES (?, ?, ?);";
-                    sqlite3_stmt *stmt = NULL;
 
-                    db_rc = sqlite3_prepare_v2(db, insert_sql, -1, &stmt, NULL);
-                    if (db_rc != SQLITE_OK)
+                    if (save_temperature_record(db, device_id, sample_time, temperature) == 0)
                     {
-                        fprintf(stderr, "准备插入语句失败：%s\n", sqlite3_errmsg(db));
-                    }
-                    else if (sqlite3_bind_text(stmt, 1, device_id, -1,
-                                SQLITE_TRANSIENT) != SQLITE_OK ||
-                            sqlite3_bind_text(stmt, 2, sample_time, -1,
-                                SQLITE_TRANSIENT) != SQLITE_OK ||
-                            sqlite3_bind_double(stmt, 3,
-                                temperature) != SQLITE_OK)
-                    {
-                        fprintf(stderr, "绑定温度记录失败：%s\n", 
-                                sqlite3_errmsg(db));
-                    }
-                    else if (sqlite3_step(stmt) != SQLITE_DONE)
-                    {
-                        fprintf(stderr, "写入温度记录失败：%s\n", 
-                                sqlite3_errmsg(db));
-                    }
-                    else
-                    {
+                        ssize_t n;
+
                         printf("[DB] 已写入一条温度记录\n");
 
-                        ssize_t n;
                         do
                         {
                             n = send(client_fd, "1", 1, MSG_NOSIGNAL);
-                        }while(n<0 && errno ==EINTR);
+                        } while (n < 0 && errno == EINTR);
 
-                        if(n < 0)
+                        if (n < 0)
                         {
                             perror("send 入库确认");
                         }
                     }
 
-                    sqlite3_finalize(stmt);
                 }
                 else
                 {
