@@ -18,6 +18,10 @@
 int packet_build_json(const char *device,const char *sample_time,
 		double temperature,char *report,size_t report_size);
 
+int packet_build_tlv(const char *device_id, const char *sample_time,
+		                     double temperature, unsigned char *packet,
+							                      size_t packet_size);
+
 
 #endif
 
