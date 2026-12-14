@@ -16,12 +16,18 @@
 #include <stddef.h>
 
 int packet_build_json(const char *device,const char *sample_time,
-		double temperature,char *report,size_t report_size);
+        double temperature,char *report,size_t report_size);
 
 int packet_build_tlv(const char *device_id, const char *sample_time,
-		                     double temperature, unsigned char *packet,
-							                      size_t packet_size);
-
+        double temperature, unsigned char *packet,
+        size_t packet_size);
+int packet_parse_tlv(const unsigned char *packet,
+        size_t packet_len,
+        char *device_id,
+        size_t device_id_size,
+        char *sample_time,
+        size_t sample_time_size,
+        double *temperature);
 
 #endif
 
