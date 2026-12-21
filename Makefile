@@ -23,11 +23,6 @@ client_database.o: database.c database.h
 	$(CC) $(CFLAGS) -c $< -o $@
         
 SQLITE_INC = $(HOME)/sqlite-dev-3.37.2-2/usr/include
-CJSON_DIR = $(HOME)/cjson-1.7.15-1ubuntu0.1/usr
-CJSON_LIB = $(CJSON_DIR)/lib/x86_64-linux-gnu
 
-SERVER_INCLUDES = -I"$(SQLITE_INC)" -I"$(CJSON_DIR)/include"
-SERVER_LDFLAGS = -L"$(CJSON_LIB)" -Wl,-rpath,"$(CJSON_LIB)"
-
-server: server_v1.c Makefile
-	$(CC) $(CFLAGS) $(SERVER_INCLUDES) $(SERVER_LDFLAGS) -o $@ $< -l:libsqlite3.so.0 -lcjson
+server: server_v1.c packet.o Makefile
+	$(CC) $(CFLAGS) -I"$(SQLITE_INC)" -o $@ $< packet.o -l:libsqlite3.so.0

@@ -9,47 +9,78 @@
 #include <poll.h>
 #include <errno.h>
 #include <sqlite3.h>
-#include <cjson/cJSON.h>
+#include "packet.h"
 
 #define MAX_CLIENTS 2
+#define TLV_HEADER_SIZE 2
+#define TLV_MAX_PACKET_SIZE (TLV_HEADER_SIZE + 255)
 
-static int parse_temperature_json(const char *text,
-        char *device_id, size_t id_size,
-        char *sample_time, size_t time_size,
-        double *temperature)
+struct client_buffer
 {
-    cJSON *root = cJSON_ParseWithOpts(text, NULL, 1);
-    if(!cJSON_IsObject(root))
+    unsigned char data[TLV_MAX_PACKET_SIZE];
+    size_t used;
+};
+
+static int receive_tlv_packet(int fd, struct client_buffer *client)
+{
+    ssize_t rv;
+    size_t packet_len;
+
+    if (client->used >= sizeof(client->data))
     {
-        cJSON_Delete(root);
         return -1;
     }
 
-    const cJSON *id = cJSON_GetObjectItemCaseSensitive(root, "device_id");
-    const cJSON *time_item = cJSON_GetObjectItemCaseSensitive(root, "sample_time");
-    const cJSON *temp = cJSON_GetObjectItemCaseSensitive(root, "temperature");
-
-    int rc = -1;
-
-    if (cJSON_IsString(id) && cJSON_IsString(time_item) && cJSON_IsNumber(temp))
+    do
     {
-        size_t id_len = strlen(id->valuestring);
-        size_t time_len = strlen(time_item->valuestring);
+        rv = read(fd,
+                client->data + client->used,
+                sizeof(client->data) - client->used);
+    } while (rv < 0 && errno == EINTR);
 
-        if (id_len > 0 && id_len < id_size &&
-                time_len > 0 && time_len < time_size)
+    if (rv < 0)
+    {
+        if (errno == EAGAIN || errno == EWOULDBLOCK)
         {
-            memcpy(device_id, id->valuestring, id_len + 1);
-            memcpy(sample_time, time_item->valuestring, time_len + 1);
-            *temperature = temp->valuedouble;
-            rc = 0;
+            return 0;
         }
+
+        perror("read");
+        return -1;
     }
 
-    cJSON_Delete(root);
-    return rc;
+    if (rv == 0)
+    {
+        return -1;
+    }
 
+    client->used += (size_t)rv;
+
+    if (client->used < TLV_HEADER_SIZE)
+    {
+        return 0;
+    }
+
+    if (client->data[0] != 0x10)
+    {
+        return -1;
+    }
+
+    packet_len = TLV_HEADER_SIZE + client->data[1];
+
+    if (client->used > packet_len)
+    {
+        return -1;
+    }
+
+    if (client->used < packet_len)
+    {
+        return 0;
+    }
+
+    return 1;
 }
+
 
 static int save_temperature_record(sqlite3 *db, const char *device_id,
         const char *sample_time, double temperature)
@@ -90,8 +121,6 @@ int main(int argc ,char *argv[])
     int listen_fd;
     int client_fd;
     int port = 10086;
-    char buf[128];
-    ssize_t rv;
     struct sockaddr_in serv_addr = {0};	
     struct sockaddr_in cli_addr;
     socklen_t cli_len = sizeof(cli_addr);
@@ -99,6 +128,7 @@ int main(int argc ,char *argv[])
     long parsed_port;
     int reuse = 1;
     struct pollfd fds[1+MAX_CLIENTS];
+    struct client_buffer clients[1 + MAX_CLIENTS] = {0};
     nfds_t nfds = 1; 
     int ready;
     char device_id[32];
@@ -238,6 +268,7 @@ int main(int argc ,char *argv[])
                 fds[slot].fd = client_fd;
                 fds[slot].events = POLLIN;
                 fds[slot].revents = 0;
+                clients[slot].used = 0;
 
                 if(slot == nfds)
                 {
@@ -246,48 +277,46 @@ int main(int argc ,char *argv[])
             }
 
         }
-        for(nfds_t i = 1;i < polled_nfds;i++)
+
+        for (nfds_t i = 1; i < polled_nfds; i++)
         {
-            if((fds[i].revents & (POLLIN | POLLHUP)) == 0)
+            if (fds[i].fd < 0 || fds[i].revents == 0)
             {
                 continue;
             }
+
             client_fd = fds[i].fd;
 
+            struct client_buffer *client = &clients[i];
+            int rc = -1;
 
-        }
-        for(nfds_t i = 1;i < polled_nfds;i++)
-        {
-            if((fds[i].revents & (POLLIN | POLLHUP)) == 0)
+            if (fds[i].revents & (POLLIN | POLLHUP))
+            {
+                rc = receive_tlv_packet(client_fd, client);
+            }
+
+            if (rc == 0)
             {
                 continue;
             }
-            client_fd = fds[i].fd;
-            memset(buf,0,sizeof(buf));
-            rv = read(client_fd,buf,sizeof(buf) - 1);
-            if (rv<0)
-            {
-                perror("read");
-            }
-            else if (rv==0)
-            {
-                printf("[R1]对方已结束发送，本次收到0字节\n");
-            }
-            else
-            {	
-                printf("[R1]本次读到%zd字节\n",rv);
-                printf("收到原文：%s\n",buf);
 
+            if (rc == 1)
+            {
                 double temperature;
-                if(parse_temperature_json(buf,device_id,sizeof(device_id),
+
+                printf("[R1] 收到完整 TLV 报文，共 %zu 字节\n",
+                        client->used);
+
+                if (packet_parse_tlv(client->data, client->used,
+                            device_id, sizeof(device_id),
                             sample_time, sizeof(sample_time),
                             &temperature) == 0)
                 {
+                    printf("[解析] 设备=%s，采样时间=%s，温度=%.2f\n",
+                            device_id, sample_time, temperature);
 
-                    printf("[解析]设备=%s，采样时间=%s，温度=%.2f\n",
-                            device_id,sample_time,temperature);
-
-                    if (save_temperature_record(db, device_id, sample_time, temperature) == 0)
+                    if (save_temperature_record(db, device_id,
+                                sample_time, temperature) == 0)
                     {
                         ssize_t n;
 
@@ -303,23 +332,23 @@ int main(int argc ,char *argv[])
                             perror("send 入库确认");
                         }
                     }
-
                 }
                 else
                 {
-                    fprintf(stderr,"[解析] 温度 JSON 格式或字段无效\n");
+                    fprintf(stderr, "[解析] TLV 报文格式无效\n");
                 }
-
-            }       
+            }
 
             close(client_fd);
             fds[i].fd = -1;
-        }           
-    }               
+            client->used = 0;
+        }
 
-    sqlite3_close(db);
-    close(listen_fd);
-    printf("[S3] 已关闭客户连接和监听套接字\n");
+}               
 
-    return 0;
+sqlite3_close(db);
+close(listen_fd);
+printf("[S3] 已关闭客户连接和监听套接字\n");
+
+return 0;
 }
