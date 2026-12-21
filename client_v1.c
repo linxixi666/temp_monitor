@@ -94,6 +94,40 @@ static void resend_one_pending(sqlite3 *db,const char *host,
 			(long long)pending_id, pending_len);
 }
 
+static int wait_next_sample(struct timespec *next,
+							unsigned int interval_seconds)
+{
+	struct timespec current;
+	int rc;
+
+	if (clock_gettime(CLOCK_MONOTONIC, &current) < 0)
+	{
+		perror("clock_gettime");
+		return -1;
+	}
+	do
+	{
+		next->tv_sec += interval_seconds;
+	}while (next->tv_sec < current.tv_sec ||
+			(next->tv_sec == current.tv_sec &&
+			 next->tv_nsec < current.tv_nsec));
+
+	do
+	{
+		rc = clock_nanosleep(CLOCK_MONOTONIC, 
+							TIMER_ABSTIME, 
+							next, NULL);
+	}while (rc == EINTR);
+
+	if (rc != 0)
+	{
+		log_error("定时等待失败：%s", strerror(rc));
+	}
+
+	return 0;
+}
+
+
 int main(int argc,char *argv[])
 {
 	char path[512];
@@ -109,6 +143,7 @@ int main(int argc,char *argv[])
 	unsigned int interval_seconds = 10;
 	int opt;
 	int log_level = LOG_INFO;
+	struct timespec next_sample;
 
 	while ((opt = getopt(argc, argv, "t:i:p:d")) != -1)
 	{
@@ -159,7 +194,7 @@ int main(int argc,char *argv[])
 	}
 
 	log_set_level(log_level);
-	log_info("[配置] 服务器=%s:%s，每轮等待=%u秒",
+	log_info("[配置] 服务器=%s:%s，目标采样周期=%u秒",
 			servip, portstr, interval_seconds);
 
 	rc = ds18b20_find_path(W1_DEFAULT_DIR, path, sizeof(path));
@@ -167,10 +202,16 @@ int main(int argc,char *argv[])
 	{
 		return rc;
 	}
-
+	
 	printf("[C2] 温度文件路径：%s\n", path);
+	
+	if (clock_gettime(CLOCK_MONOTONIC, &next_sample) < 0)
+	{
+		perror("clock_gettime");
+		return -1;
+	}
 
-	while(1)
+	while (1)
 	{
 		double temperature;
 
@@ -262,7 +303,10 @@ int main(int argc,char *argv[])
 
 		sqlite3_close(db);
 
-		sleep(interval_seconds);
+		if (wait_next_sample(&next_sample, interval_seconds) != 0)
+		{
+			return -1;
+		}
 	}
 
 
