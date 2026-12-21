@@ -45,12 +45,61 @@ static unsigned int parse_positive(const char *text,unsigned int max_value)
 	return (unsigned int)value;
 }
 
+static void resend_one_pending(sqlite3 *db,const char *host,
+		const char *port)
+{
+	sqlite3_int64 pending_id;
+	unsigned char pending_packet[257];
+	size_t pending_len = 0;
+	int rc;
+
+	rc = pending_db_peek(db, &pending_id,
+			pending_packet,
+			sizeof(pending_packet),
+			&pending_len);
+
+	if (rc == 0)
+	{
+		log_debug("[补发] 当前没有缓存记录");
+		return;
+	}
+
+	if (rc < 0)
+	{
+		log_error("[补发] 读取缓存失败");
+		return;
+	}
+
+	rc = tcp_send_report_confirmed(host, port,
+			pending_packet,
+			pending_len);
+
+	if (rc != 0)
+	{
+		log_warn("[补发] id=%lld 未收到确认，保留缓存",
+				(long long)pending_id);
+		return;
+	}
+
+	rc = pending_db_remove(db, pending_id);
+
+	if (rc != 0)
+	{
+		log_error("[补发] id=%lld 已确认，但删除失败",
+				(long long)pending_id);
+		return;
+	}
+
+	log_info("[补发] id=%lld，%zu字节，补发成功并删除缓存",
+			(long long)pending_id, pending_len);
+}
+
 int main(int argc,char *argv[])
 {
 	char path[512];
 	const char device_id[] = "RPi001";
 	char sample_time[20];
-	char report[128];
+	unsigned char packet[257];
 	time_t now;
 	struct tm *local_tm;
 	int len;
@@ -155,77 +204,68 @@ int main(int argc,char *argv[])
 			return -9;
 		}
 
-		len = packet_build_json(device_id, sample_time, temperature,
-				report, sizeof(report));
+		len = packet_build_tlv(device_id, sample_time, temperature,
+				packet, sizeof(packet));
 
-		if(len < 0)
+		if (len < 0)
 		{
-			fprintf(stderr,"生成温度上报行失败\n");
+			log_error("[TLV] 温度报文打包失败");
 			return -10;
 		}
-		log_debug("[打包] 本次温度上报行长度为 %d 字节", len);
-		printf("[C3] %s",report);
-		sqlite3 *db = pending_db_open("pending.db");
+
+		log_debug("[TLV] 报文长度为 %d 字节", len);
+
+		if (log_level == LOG_DEBUG)
+		{
+			printf("[TLV] 报文内容：");
+
+			for (int i = 0; i < len; i++)
+			{
+				printf("%02X ", (unsigned int)packet[i]);
+			}
+
+			printf("\n");
+		}
+
+		sqlite3 *db = pending_db_open("pending_tlv.db");
+
 		if (db == NULL)
 		{
+			log_error("[DB] 打开缓存数据库失败");
 			return -1;
 		}
 
-		rc = tcp_send_report_confirmed(servip, portstr, report, (size_t)len);
-		if (rc < 0)
+		rc = tcp_send_report_confirmed(servip, portstr,
+				packet, (size_t)len);
+
+		if (rc == 0)
 		{
-			rc = pending_db_add(db, report);
+			log_info("[上报] TLV报文已确认，采样时间 %s",
+					sample_time);
+
+			resend_one_pending(db, servip, portstr);
+		}
+		else
+		{
+			rc = pending_db_add(db, packet, (size_t)len);
+
 			if (rc != 0)
 			{
-				log_error("[缓存] 保存失败，采样时间 %s", sample_time);
+				log_error("[缓存] 保存TLV报文失败");
 				sqlite3_close(db);
 				return -1;
 			}
 
-			log_warn("[缓存] 未收到入库确认，采样时间 %s 的记录已暂存",
-					sample_time);
-		}
-		else
-		{
-			sqlite3_int64 pending_id;
-			char pending_report[sizeof(report)];
-
-			log_info("[上报] 本轮样本已确认，采样时间 %s", sample_time);
-
-			rc = pending_db_peek(db, &pending_id, pending_report,
-					sizeof(pending_report));
-			if (rc < 0)
-			{
-				log_error("[补发] 读取缓存失败");
-			}
-			else if (rc == 1)
-			{
-				rc = tcp_send_report_confirmed(servip, portstr, pending_report,
-						strlen(pending_report));
-				if (rc < 0)
-				{
-					log_warn("[补发] id=%lld 未收到确认，保留记录",
-							(long long)pending_id);
-				}
-				else if (pending_db_remove(db, pending_id) != 0)
-				{
-					log_error("[补发] id=%lld 已确认，本地删除失败",
-							(long long)pending_id);
-				}
-				else
-				{
-					log_info("[补发] id=%lld 已确认，已清理本地记录",
-							(long long)pending_id);
-				}
-			}
+			log_warn("[缓存] 网络上报未确认，已暂存 %d 字节",
+					len);
 		}
 
 		sqlite3_close(db);
-		sleep(interval_seconds);
 
+		sleep(interval_seconds);
 	}
 
 
-	return 0;
+return 0;
 }
 

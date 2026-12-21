@@ -17,8 +17,11 @@
 #include <stddef.h>
 
 sqlite3 *pending_db_open(const char *path);
-int pending_db_add(sqlite3 *db, const char *report);
-int pending_db_peek(sqlite3 *db, sqlite3_int64 *id, char *report, size_t report_size);
+int pending_db_add(sqlite3 *db, const unsigned char *packet,
+		 			size_t packet_len);
+int pending_db_peek(sqlite3 *db, sqlite3_int64 *id, 
+		            unsigned char *packet, size_t packet_size,
+					size_t *packet_len);
 int pending_db_remove(sqlite3 *db, sqlite3_int64 id);
 
 #endif

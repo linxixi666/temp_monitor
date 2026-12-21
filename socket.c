@@ -75,13 +75,14 @@ int tcp_connect_server(const char *host, const char *port)
 	return sockfd;
 }
 
-int tcp_send_all(int sockfd, const char *data, size_t len)
+int tcp_send_all(int sockfd, const void *data, size_t len)
 {
 	size_t sent = 0;
+	const unsigned char *bytes = data;
 
 	while (sent < len)
 	{
-		ssize_t n = send(sockfd, data + sent, len - sent, MSG_NOSIGNAL);
+		ssize_t n = send(sockfd, bytes + sent, len - sent, MSG_NOSIGNAL);
 
 		if (n < 0 && errno == EINTR)
 		{
@@ -120,7 +121,7 @@ void tcp_close(int *sockfd)
 }
 
 int tcp_send_report_confirmed(const char *host, const char *port,
-		const char *report, size_t len)
+		const void *report, size_t len)
 {
 	struct timeval timeout = { .tv_sec = 3, .tv_usec = 0 };
 	char ack;
